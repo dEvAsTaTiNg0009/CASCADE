@@ -383,12 +383,12 @@ All values below are reflected in `include/common.h` (`Config` struct) and `benc
 | Parameter | Value | Notes |
 |---|---|---|
 | `bloom_bits_per_key` | **14** bits/key | Monkey-optimal; FPR ≈ 0.1–0.4% at 1M–10M keys ($k = \text{round}(\ln 2 \cdot bpk) = 10$) |
-| `bmin` (floor) | **512 bits** | One 64-byte block per level minimum; strictly budget-conserving water-filling allocation |
+| `bmin` (floor) | **512 bits** | One 64-byte block per level minimum; adaptive mode first gives every level bpk·|L_i| bits, then shares the surplus by depth and access frequency |
 | `d_i` (depth weight) | **1 + 0.1×i** | L0=1.0, L6=1.6; linear empirical constant |
 | RAF block size | **4096 bytes** | One `pread(fd,buf,4096,off)` = 1 block read |
 | RAF cache hits | **NOT counted** | Only OS-reaching reads increment the counter |
 | `memtable_capacity` | 4096 entries | Partitioned across 32 cache-aligned subtrees |
-| `max_levels` | 7 (L0–L6) | |
+| `max_levels` | 7 initial (L0–L6) | More levels are added on demand as data grows; a 1M-operation run reaches about 16 |
 | `bloom_max_bytes` | 256 MB cap | Safety upper bound; actual allocation sized to entry counts |
 | `block_cache_capacity` | 64 MB LRU | |
 | AHLC $\tau_v$ | 5000 B/s | Write velocity threshold (bytes/sec); saturation (`any_level_full`) gates Tiering transitions |
