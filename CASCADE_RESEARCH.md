@@ -567,13 +567,13 @@ To resolve this, we executed an exhaustive parameter sweep (`./ahlc_sweep`, swee
 3. **Statistical Rigor — RESOLVED**: matched CASCADE/Baseline repeats use exact paired Student's t-test p-values with complete run-ID validation. Mann-Whitney U remains descriptive. 5M is no longer a single-run special case.
 4. **Bloom Filter Saturation — RESOLVED**: Monkey-optimal per-key sizing (14 bits/key) maintaining FPR < 0.4% at million-key scales.
 5. **New Workloads — RESOLVED**: Five paper-defined workload extensions (W/RW/RSW/RS/R) added across all tables.
-6. **Six-Scale Sweep — RESOLVED**: Extended from 4 to 6 scale points (adding 10M and 15M) to locate the A/F throughput crossover more precisely.
+6. **Seven-Scale Sweep — RESOLVED**: Extended to 7 scale points (100K to 15M) to locate the A/F throughput crossover more precisely.
 7. **AHLC Hysteresis Sweep — RESOLVED**: `bench/ahlc_sweep.cpp` sweeps hysteresis_epochs and τ_v on a 50/50 read/update mix (recorded with the pre-fix F generator) at 500K and 1M.
 8. **Ablation at 1M & 200K — RESOLVED**: Section 4/4b of `bench/ycsb_bench.cpp` executed across all 8 architectural configurations at both N=200K and N=1M (`make bench && ./cascade_bench --ablation`). Complete empirical tables and subsystem attribution analysis published in Section 9 and `bench/results/ablation_summary.md`.
 9. **Configuration Details — RESOLVED**: Section 7 now states B, bmin, dᵢ formula, RAF block-size definition explicitly.
 10. **Related Work — RESOLVED**: Section 8 positions CASCADE against ArceKV, CAMAL/DLSM, Vertiorizon, and ART/FASTER.
-11. **Page-Cache Control Validation — RESOLVED**: `--direct-io` flag in `rigorous_bench.cpp` executed (`F_NOCACHE` on Darwin Unified Buffer Cache / `O_DIRECT` on Linux). Verified that read throughput and P99 latencies deviate by < ±2.5%, proving performance is sustained by CASCADE's internal 64MB LRU BlockCache and 14 bpk Bloom filters, not OS page cache buffering. Side-by-side empirical tables published in Section 9 and `bench/results/*directio*`.
-12. **Fine-Grained Partitioning for CSB+ Tree — RESOLVED**: Implemented 32-partition cache-aligned concurrent CSB+ MemTable with per-subtree locking. Resolves Anomaly 1, dropping avg lock wait from 30.36 µs to 4.54 µs and scaling write throughput to 2.24 Mops/s (4.7× increase).
+11. **Page-Cache Control Validation — RESOLVED**: `--direct-io` flag in `rigorous_bench.cpp` executed (`F_NOCACHE` on Darwin Unified Buffer Cache / `O_DIRECT` on Linux). Verified that read throughput and P99 latencies deviate by at most ±2.8%, proving performance is sustained by CASCADE's internal 64MB LRU BlockCache and 14 bpk Bloom filters, not OS page cache buffering. Side-by-side empirical tables published in Section 9 and `bench/results/*directio*`.
+12. **Fine-Grained Partitioning for CSB+ Tree — RESOLVED**: 32-partition cache-aligned CSB+ MemTable with per-subtree locking. Measured from 1 to 32 writers (`bench/writer_scaling.cpp`, 5 seeds): at 16 writers it reaches 2.14 Mops/s with 4.6 µs average lock wait, 5.3× the single-lock CSB+ tree and 7.8× the SkipList.
 
 ### ⚠️ Remaining Research Gaps
 1. **Production System Comparison (Partial)**: RocksDB adapter and benchmark (`bench/rocksdb_bench.cpp`) implemented. Requires RocksDB installation (`brew install rocksdb`) to run. WAF/RAF not directly accessible from RocksDB stats without internal instrumentation — throughput and P99 are primary comparison metrics.
@@ -639,7 +639,7 @@ cascade-research/
 ```bash
 cd cascade-research
 
-# 1. Correctness tests (307 tests, 0 failed, ~5 seconds)
+# 1. Correctness tests (332 assertions in 17 groups, ~5 seconds)
 make test
 
 # 2. AddressSanitizer + UndefinedBehaviorSanitizer (clean)
@@ -648,8 +648,8 @@ make asan
 # 3. ThreadSanitizer (race-free)
 make tsan
 
-# 4. Full 6-scale sweep: 11 workloads × 5 repeats × 2 systems
-#    (3 repeats at 10M and 15M — see methodology note in Section 9)
+# 4. Full 7-scale sweep: 11 workloads × 5 repeats × 2 systems
+#    (3 repeats at 3M, 5M, 10M and 15M — see methodology note in Section 9)
 make rigorous
 ./rigorous_bench --all
 
@@ -671,6 +671,10 @@ make mt_compaction
 # 8. Ablation study (200K + 1M scale points) — see Section 9 for 8-config results table
 make bench
 ./cascade_bench --ablation
+
+# 8b. MemTable writer scaling, 1–32 writers (Table 4 of the paper)
+make writer_scaling
+./writer_scaling
 
 # 9. RocksDB comparison (requires: brew install rocksdb)
 make rocksdb_bench

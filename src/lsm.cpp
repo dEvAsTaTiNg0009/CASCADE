@@ -340,13 +340,14 @@ void LSMEngine::doFlush(std::vector<KVPair> sorted) {
     int bytes_flushed = sst ? (int)sst->file_size : ((int)sorted.size() * cfg_.bytes_per_kv);
 
     {
+        // Rebuild under levels_mu_: background compaction and readers use the
+        // same filters while holding this lock (ThreadSanitizer data race).
         std::lock_guard<std::mutex> lk(levels_mu_);
         if (sst) {
             levels_[0].push_back(sst);
         }
+        rebuildBlooms();
     }
-
-    rebuildBlooms();
 
     int64_t total_sst = metrics_.bytes_written_flush.load(std::memory_order_relaxed) +
                         metrics_.bytes_written_compaction.load(std::memory_order_relaxed);
@@ -527,6 +528,7 @@ void LSMEngine::printMetrics(const std::string& label, double elapsed_sec) {
 // while "cleaning up" what might look like redundant k computations.
 // ---------------------------------------------------------------------------
 bool LSMEngine::verifyBloomKInvariant() const {
+    std::lock_guard<std::mutex> lk(levels_mu_);
     int k_expected = optimalBloomK(cfg_.bloom_bits_per_key);
     for (int i = 0; i < (int)bloom_filters_.size(); i++) {
         if (bloom_filters_[i].numHashes() != k_expected) {

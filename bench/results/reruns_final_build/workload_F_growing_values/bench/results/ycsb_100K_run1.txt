@@ -1,5 +1,0 @@
-# YCSB Benchmark Scale 100K Run 1
-# direct_io=false
-# Config	Workload	Tput(ops/s)	WAF	RAF	SAF	BloomFPR	P50(us)	P99(us)	P99.9(us)	AHLCSwitches
-Baseline	F(50R/50RMW)	2.52863e+06	3.11259	0.03814	0.934585	0.00222265	0.2	1.6	3.2	0
-CASCADE	F(50R/50RMW)	2.76932e+06	2.97829	0.04503	0.937589	0.0021418	0.2	1.6	3.2	2

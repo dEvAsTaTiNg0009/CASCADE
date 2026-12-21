@@ -77,5 +77,6 @@ tsan: $(SRC) tests/test_all.cpp
 
 clean:
 	rm -f $(TEST_BIN) $(BENCH_BIN) $(SCALE_BIN) $(RIGOROUS_BIN) \
-	      $(AHLC_SWEEP_BIN) $(MT_COMPACT_BIN) $(ROCKSDB_BIN) \
+	      $(AHLC_SWEEP_BIN) $(MT_COMPACT_BIN) $(ROCKSDB_BIN) $(WRITER_SCALE_BIN) \
 	      cascade_asan cascade_tsan *.o
+	rm -rf *.dSYM

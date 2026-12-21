@@ -14,10 +14,11 @@
 
 - `make clean && make test`: **332 assertions passed, 0 failed** (17 test groups).
 
-> **Camera-ready corrections (December 2026).** Three problems found after submission are fixed and re-measured:
+> **Camera-ready corrections (December 2026).** Four problems found after submission are fixed and re-measured:
 > 1. **Adaptive Bloom FPR.** The 36–46% adaptive false-positive rate reported earlier had two causes: the normalized allocator starved shallow levels (L0/L1 fell to ~2 bits/key when many levels existed), and the ablation harness reused one `./data` directory, so runs stacked on old data and the hierarchy grew to 100+ levels. The allocator now guarantees every level at least 14 bits/key before distributing surplus (`src/bloom.cpp`), every ablation run uses a fresh directory, and Test 16 guards the floor. Clean ablation: Adaptive 0.11–0.17% vs Uniform 0.25–0.28%.
 > 2. **Workload F.** Before commit 3e74cd4, `workloadF()` inherited `update_frac=0.5`, so every "F" row (main sweep, RocksDB, direct I/O, AHLC hysteresis sweep) actually ran Workload A's 50/50 read/update mix. Its read-modify-write also appended two bytes per update, so hot Zipfian keys grew to ~100 KB; it now writes back a same-size record, as YCSB does (`rmwValue()` in `include/workload.h`, Test 17). F was re-measured on the final build at all seven scales for Baseline, CASCADE and RocksDB, and at 100K and 500K under direct I/O. Old rows are kept in `bench/results/superseded/`. Measured as a 50% read / 50% RMW mix, about 20% of RMW keys exist (5% at 100K), so F issues about 10% writes per operation and behaves as a read-heavy workload. At 15M CASCADE is 45.1% faster than Baseline on F (p < 0.001), with 58.9% lower WAF. The AHLC hysteresis sweep (`ahlc_sweep_*.csv`) is relabeled as a 50% read / 50% update mix.
 > 3. **Writer scaling.** `bench/writer_scaling.cpp` measures 1–32 writers for SkipList, single-lock CSB+ and 32-way CSB+ (5 seeds); results in `bench/results/writer_scaling_summary.md`.
+> 4. **Thread safety.** `make tsan` found a data race: `doFlush()` rebuilt the Bloom filters without holding `levels_mu_` while background compaction and readers used them. The rebuild now runs under the lock. A back-to-back run of the old and fixed binaries shows no throughput change (`bench/results/reruns_final_build/racefix_ab_check/`), and WAF is unaffected. ASan and TSan are now clean.
 >
 > The other ten workloads were re-run at 100K/500K/1M on the final build (`bench/results/reruns_final_build/consistency_100K_1M/`); WAF reduction is identical and throughput effects reproduce within noise.
 - Uniform Bloom mode uses a fixed allocation policy but rebuilds contents after flushes and compactions; it does not freeze filters.
@@ -73,7 +74,7 @@
 make clean && make test
 
 # 2. Full 7-scale sweep (11 workloads × 3/5 repeats × 2 systems)
-#    3 repeats at 10M and 15M — see methodology note in CASCADE_RESEARCH.md Section 9
+#    3 repeats at 3M, 5M, 10M and 15M — see methodology note in CASCADE_RESEARCH.md Section 9
 make rigorous && ./rigorous_bench --all
 
 # 3. Page-cache controlled run (macOS: F_NOCACHE, Linux: O_DIRECT) — results in table below
@@ -420,4 +421,4 @@ The codebase includes targeted pre-submission corrections ensuring strict mathem
 7. **Experiment Reproducibility Metadata (`include/metadata.h`)**:
    - Added `printExperimentMetadata()` to emit git commit, compiler version, OS, hardware, and full configuration under `# META:` tags for automated log parsing.
 8. **Extended Verification Suite (`tests/test_all.cpp`)**:
-   - 17 test groups with **332 assertions** covering budget conservation, AHLC diagnostics, Workload F distribution, WAF accounting, Bloom hash counts, Gini complexity, and uniform Bloom rebuilding. The standard test suite was run cleanly; sanitizer status must be refreshed separately after final code changes.
+   - 17 test groups with **332 assertions** covering budget conservation, AHLC diagnostics, Workload F distribution, WAF accounting, Bloom hash counts, Gini complexity, and uniform Bloom rebuilding. The suite passes cleanly under `make test`, `make asan` (AddressSanitizer + UBSan) and `make tsan` (ThreadSanitizer) on the final build.
