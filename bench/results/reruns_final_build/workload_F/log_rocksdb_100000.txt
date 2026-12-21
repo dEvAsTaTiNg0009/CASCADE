@@ -1,0 +1,17 @@
+
+  +================================================================+
+  |  RocksDB vs CASCADE Benchmark (Production Baseline Comparison) |
+  |  Config: write_buffer=288KB, bloom=10bpk, 64MB cache, no compr |
+  |  Note: WAF/RAF not accessible from RocksDB stats directly       |
+  +================================================================+
+
+
+--- Scale: 100K (5 repeats) ---
+  [100K R1] F(50R/50RMW) RocksDB... 1214.7 Kops/s
+  [100K R2] F(50R/50RMW) RocksDB... 1182.3 Kops/s
+  [100K R3] F(50R/50RMW) RocksDB... 1192.6 Kops/s
+  [100K R4] F(50R/50RMW) RocksDB... 1203.1 Kops/s
+  [100K R5] F(50R/50RMW) RocksDB... 1183.0 Kops/s
+  Summary -> bench/results/ycsb_100K_rocksdb_summary.md
+
+RocksDB benchmark complete. Raw CSV -> bench/results/rocksdb_allruns.csv

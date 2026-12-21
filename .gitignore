@@ -21,3 +21,8 @@ data*/
 
 # OS artifacts
 .DS_Store
+*.partial
+writer_scaling
+__pycache__/
+._data*/
+nohup.out

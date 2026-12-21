@@ -19,6 +19,7 @@
 #include <set>
 #include <mutex>
 #include <stdexcept>
+#include <cmath>
 
 using namespace cascade;
 using namespace std::chrono;
@@ -913,6 +914,101 @@ void testUniformBloomRebuild() {
 }
 
 
+// ---------------------------------------------------------------------------
+// Test 16: Adaptive Bloom per-level floor (camera-ready root-cause fix)
+// A deep, skewed hierarchy (levels up to L15) used to push L0/L1 down to
+// ~2-6 bits/key under the normalized allocator, giving 37-46% operational FPR.
+// After the fix every non-empty level keeps >= bits_per_key, and its measured
+// FPR is no worse than a uniform bits_per_key filter over the same keys.
+// The blocked-Bloom theoretical FPR is printed for reference only: this
+// filter derives in-block positions as (h1 + i*h2) mod 512, which measures
+// ~2x above theory at 14 bits/key for uniform and adaptive alike.
+// ---------------------------------------------------------------------------
+static double blockedBloomTheoryFpr(double bits_per_key, int k) {
+    // Poisson mixture over per-block load (Putze et al.): a 512-bit block holds
+    // on average lambda = 512 / bits_per_key keys.
+    const double B = 512.0;
+    double lambda = B / bits_per_key;
+    double fpr = 0.0, p = std::exp(-lambda); // P(load = 0)
+    for (int j = 0; j < 2000; j++) {
+        if (j > 0) p *= lambda / j;
+        double set_frac = 1.0 - std::pow(1.0 - 1.0 / B, (double)k * j);
+        fpr += p * std::pow(set_frac, k);
+        if (j > lambda && p < 1e-12) break;
+    }
+    return fpr;
+}
+
+void testAdaptiveBloomFloor() {
+    std::cout << "\n== Test 16: Adaptive Bloom Per-Level Floor ==\n";
+    const int BPK = 14;
+    // Level index -> key count (mirrors the per-level dump that exposed the bug).
+    std::vector<std::pair<int,int>> shape = {{0, 8192}, {1, 24200}, {6, 60000},
+                                             {7, 80000}, {15, 250000}};
+    std::vector<std::vector<std::vector<KVPair>>> levels(16);
+    uint64_t next_key = 1;
+    for (auto& lv : shape) {
+        std::vector<KVPair> run;
+        run.reserve(lv.second);
+        for (int j = 0; j < lv.second; j++) run.emplace_back(next_key += 2); // odd keys present
+        levels[lv.first].push_back(std::move(run));
+    }
+
+    std::vector<BlockedBloomFilter> filters;
+    BloomAllocator::reallocateStructural(filters, levels, BPK, 256ULL * 1024 * 1024);
+
+    // Frequency trigger with L0 hot must not take bits below the floor either.
+    std::vector<SStableAccessTracker> trackers(16);
+    for (auto& t : trackers) t.resize(1);
+    for (int a = 0; a < 900; a++) trackers[0].recordAccess(0);
+    for (int a = 0; a < 50; a++)  trackers[15].recordAccess(0);
+    BloomAllocator::reallocateFrequency(filters, trackers, levels, BPK);
+
+    const int k = optimalBloomK(BPK);
+    for (auto& lv : shape) {
+        auto& f = filters[lv.first];
+        double bpk = (double)f.totalBits() / lv.second;
+        CHECK(bpk >= BPK, "L" + std::to_string(lv.first) + ": bits/key " +
+                          std::to_string(bpk) + " >= " + std::to_string(BPK));
+        CHECK(f.numHashes() == k, "L" + std::to_string(lv.first) + ": k == optimalBloomK");
+
+        // Reference: uniform filter at exactly BPK bits/key over the same keys.
+        BlockedBloomFilter uni(BPK * lv.second, k);
+        for (auto& kv : levels[lv.first][0]) uni.add(kv.key);
+
+        int fp = 0, fp_uni = 0; const int Q = 400000;
+        for (int q = 0; q < Q; q++) {
+            uint64_t absent = 2ULL * (uint64_t)q + 10000000ULL; // even keys never inserted
+            if (f.possiblyContains(absent)) fp++;
+            if (uni.possiblyContains(absent)) fp_uni++;
+        }
+        double measured = (double)fp / Q, uniform = (double)fp_uni / Q;
+        std::cout << "  [INFO] L" << lv.first << " bits/key=" << bpk << " FPR adaptive="
+                  << measured * 100 << "% uniform@" << BPK << "=" << uniform * 100
+                  << "% blocked-theory=" << blockedBloomTheoryFpr(bpk, k) * 100 << "%\n";
+        CHECK(measured <= 1.15 * uniform + 2.0 / Q,
+              "L" + std::to_string(lv.first) + ": adaptive FPR no worse than uniform " +
+              std::to_string(BPK) + " bits/key");
+    }
+}
+
+void testRmwValueSize() {
+    std::cout << "\n== Test 17: Workload F RMW Keeps Record Size ==\n";
+    // A read-modify-write must write back a record of the same size (as in YCSB);
+    // appending would let hot Zipfian keys grow without bound.
+    std::string v = "v123456";
+    bool same_size = true, changed = true;
+    for (int i = 0; i < 1000; i++) {
+        std::string nv = rmwValue(v);
+        same_size = same_size && nv.size() == v.size();
+        changed   = changed && nv != v;
+        v = nv;
+    }
+    CHECK(same_size, "rmwValue keeps value size over 1000 RMWs");
+    CHECK(changed,   "rmwValue changes the value on every RMW");
+    CHECK(rmwValue("").empty(), "rmwValue of empty value stays empty");
+}
+
 int main() {
     std::cout << "\n";
     std::cout << "  +=====================================================+\n";
@@ -936,6 +1032,8 @@ int main() {
     testGiniComplexity();           // STEP 3: Gini O(n log n) formula
     testBloomKInvariant();          // Part 2: numHashes() == optimalBloomK() after construction + rebuild
     testUniformBloomRebuild();      // Uniform contents refresh after flush/compaction
+    testAdaptiveBloomFloor();       // Camera-ready: per-level bits/key floor + FPR vs theory
+    testRmwValueSize();             // Camera-ready: Workload F RMW writes a same-size record
 
     std::cout << "\n  +---------------------------------------------+\n";
     std::cout << "  |  Results: " << passed << " passed, " << failed << " failed\n";

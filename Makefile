@@ -12,6 +12,7 @@ SCALE_BIN       = scale_bench
 RIGOROUS_BIN    = rigorous_bench
 AHLC_SWEEP_BIN  = ahlc_sweep
 MT_COMPACT_BIN  = mt_compaction_bench
+WRITER_SCALE_BIN = writer_scaling
 
 # ---- RocksDB (optional) ------------------------------------------------
 # Requires: brew install rocksdb  (macOS)  |  sudo apt install librocksdb-dev (Linux)
@@ -25,7 +26,7 @@ endif
 
 .PHONY: all test bench scale rigorous mt_compaction asan tsan clean
 
-all: test bench scale rigorous $(AHLC_SWEEP_BIN) mt_compaction
+all: test bench scale rigorous $(AHLC_SWEEP_BIN) mt_compaction $(WRITER_SCALE_BIN)
 
 $(TEST_BIN): $(SRC) tests/test_all.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
@@ -43,6 +44,9 @@ $(AHLC_SWEEP_BIN): $(SRC) bench/ahlc_sweep.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
 $(MT_COMPACT_BIN): $(SRC) bench/mt_compaction_bench.cpp
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+$(WRITER_SCALE_BIN): $(SRC) bench/writer_scaling.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
 ifeq ($(ROCKSDB_AVAIL),1)

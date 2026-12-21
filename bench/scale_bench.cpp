@@ -50,7 +50,7 @@ BenchResult runWorkload(const std::string& label, int scale, Config cfg) {
             case OpType::SCAN:
                 engine.scan(op.key, op.scan_end); break;
             case OpType::RMW:
-                if (engine.search(op.key, val)) engine.insert(op.key, val + "_u"); break;
+                if (engine.search(op.key, val)) engine.insert(op.key, rmwValue(val)); break;
         }
     }
     auto t1 = high_resolution_clock::now();
