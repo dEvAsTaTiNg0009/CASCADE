@@ -2,6 +2,7 @@
 // rigorous_bench.cpp — Statistically Rigorous Multi-Scale Benchmark for CASCADE
 //
 // Sections:
+//   --workload X : with --single, run only workload X (e.g. F)
 //   --all   : Full 6-scale sweep (100K/500K/1M/5M/10M/15M) × 11 workloads
 //             × 5 repeats (3 repeats at 10M and 15M — see methodology note)
 //             × 2 systems (Baseline + CASCADE)
@@ -261,7 +262,7 @@ RunMetrics executeSingleRun(const YCSBWorkloadConfig& wl_cfg,
                 break;
             case OpType::RMW:
                 if (engine.search(op.key, val))
-                    engine.insert(op.key, val + "_u");
+                    engine.insert(op.key, rmwValue(val));
                 break;
         }
     }
@@ -293,6 +294,8 @@ RunMetrics executeSingleRun(const YCSBWorkloadConfig& wl_cfg,
 // ---------------------------------------------------------------------------
 // Scale benchmark: one scale point × N repeats × all 11 workloads × 2 systems
 // ---------------------------------------------------------------------------
+static std::string g_only_workload; // set by --workload
+
 void runScaleBenchmark(int scale, int repeats, bool direct_io_flag = false) {
     std::string scale_str = (scale >= 1000000) ? (std::to_string(scale / 1000000) + "M")
                                                : (std::to_string(scale / 1000) + "K");
@@ -324,6 +327,21 @@ void runScaleBenchmark(int scale, int repeats, bool direct_io_flag = false) {
         workloadA, workloadB, workloadC, workloadD, workloadE, workloadF,
         workloadW, workloadRW, workloadRSW, workloadRS, workloadR
     };
+    // --workload X restricts the sweep to one workload (name before '(', e.g.
+    // "F"). Seeds and run_ids are unchanged, so results are comparable with a
+    // full sweep at the same scale.
+    if (!g_only_workload.empty()) {
+        std::vector<WLFunc> kept;
+        for (auto& f : wl_funcs) {
+            std::string n = f(1000).name;
+            if (n.substr(0, n.find('(')) == g_only_workload) kept.push_back(f);
+        }
+        if (kept.empty()) {
+            std::cerr << "Unknown workload: " << g_only_workload << "\n";
+            std::exit(2);
+        }
+        wl_funcs = kept;
+    }
 
     // Ensure output directory exists
     (void)system("mkdir -p bench/results");
@@ -613,7 +631,7 @@ void profileAnomaly2() {
     for (const auto& op : ops) {
         if (op.type == OpType::READ) engine.search(op.key, val);
         else if (op.type == OpType::RMW) {
-            if (engine.search(op.key, val)) engine.insert(op.key, val + "_u");
+            if (engine.search(op.key, val)) engine.insert(op.key, rmwValue(val));
         }
     }
     engine.flush();
@@ -667,6 +685,7 @@ int main(int argc, char** argv) {
         if      (arg == "--scale"    && i+1 < argc) scale   = std::stoi(argv[++i]);
         else if (arg == "--repeats"  && i+1 < argc) repeats = std::stoi(argv[++i]);
         else if (arg == "--direct-io")               direct_io = true;
+        else if (arg == "--workload" && i+1 < argc) g_only_workload = argv[++i];
         else if (arg == "--anomaly1")                mode = "--anomaly1";
         else if (arg == "--anomaly2")                mode = "--anomaly2";
         else if (arg == "--single")                  mode = "--single";

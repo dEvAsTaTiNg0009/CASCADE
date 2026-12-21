@@ -40,7 +40,7 @@ struct FlushTimingStats {
     uint64_t total_flush_time_ns  = 0; // wall time from first lock to last KV returned
     uint64_t merge_sort_time_ns   = 0; // time spent in the final sort-merge across partitions
     uint64_t partition_lock_time_ns = 0; // cumulative time spent acquiring partition locks
-    int      num_partitions       = 0; // always NUM_PARTITIONS (32)
+    int      num_partitions       = 0; // partition count of the flushed tree (default 32)
     size_t   items_flushed        = 0; // total KVPairs returned
     // Derived: merge_sort_time_ns / total_flush_time_ns gives merge cost fraction
     double mergeFraction() const {
@@ -127,7 +127,10 @@ struct alignas(64) CSBPartition {
 // ---------------------------------------------------------------------------
 class ConcurrentCSBTree {
 public:
-    explicit ConcurrentCSBTree();
+    // num_partitions must be a power of two. Default 32 is the production
+    // configuration; 1 gives the single-lock variant (one subtree, one lock)
+    // used as the contention baseline in the writer-scaling experiment.
+    explicit ConcurrentCSBTree(size_t num_partitions = NUM_PARTITIONS);
     ~ConcurrentCSBTree();
 
     ConcurrentCSBTree(const ConcurrentCSBTree&) = delete;
@@ -140,6 +143,7 @@ public:
     std::vector<KVPair> flush();
     bool   isFull(int cap) const;
     int    size() const;
+    size_t numPartitions() const { return num_partitions_; }
 
     // Lock profiling statistics (used by Anomaly 1 benchmark)
     static inline std::atomic<uint64_t> total_lock_wait_ns_{0};
@@ -155,17 +159,18 @@ public:
     FlushTimingStats lastFlushStats() const { return last_flush_stats_; }
 
 private:
+    size_t                          num_partitions_;
     std::unique_ptr<CSBPartition[]> partitions_;
     std::atomic<int>                total_count_{0};
     mutable FlushTimingStats        last_flush_stats_; // updated by flush()
 
-    static inline size_t getPartition(Key key) {
+    inline size_t getPartition(Key key) const {
         key ^= (key >> 30);
         key *= 0xbf58476d1ce4e5b9ULL;
         key ^= (key >> 27);
         key *= 0x94d049bb133111ebULL;
         key ^= (key >> 31);
-        return static_cast<size_t>(key & (NUM_PARTITIONS - 1));
+        return static_cast<size_t>(key & (num_partitions_ - 1));
     }
 };
 

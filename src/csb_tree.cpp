@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include "csb_tree.h"
 #include <algorithm>
 #include <cassert>
@@ -295,8 +296,11 @@ void CSBPartition::flush(std::vector<KVPair>& out) {
 // ConcurrentCSBTree Implementation
 // ===========================================================================
 
-ConcurrentCSBTree::ConcurrentCSBTree() {
-    partitions_ = std::make_unique<CSBPartition[]>(NUM_PARTITIONS);
+ConcurrentCSBTree::ConcurrentCSBTree(size_t num_partitions)
+    : num_partitions_(num_partitions) {
+    if (num_partitions_ == 0 || (num_partitions_ & (num_partitions_ - 1)) != 0)
+        throw std::invalid_argument("ConcurrentCSBTree: num_partitions must be a power of two");
+    partitions_ = std::make_unique<CSBPartition[]>(num_partitions_);
     total_count_.store(0, std::memory_order_relaxed);
 }
 
@@ -334,7 +338,7 @@ void ConcurrentCSBTree::del(Key key) {
 
 std::vector<KVPair> ConcurrentCSBTree::scan(Key start, Key end) {
     std::vector<KVPair> result;
-    for (size_t i = 0; i < NUM_PARTITIONS; i++) {
+    for (size_t i = 0; i < num_partitions_; i++) {
         std::shared_lock<std::shared_mutex> lk(partitions_[i].rw_mu);
         partitions_[i].scan(start, end, result);
     }
@@ -351,8 +355,8 @@ std::vector<KVPair> ConcurrentCSBTree::flush() {
 
     // Acquire exclusive locks across all partitions in canonical index order to prevent deadlocks
     std::vector<std::unique_lock<std::shared_mutex>> locks;
-    locks.reserve(NUM_PARTITIONS);
-    for (size_t i = 0; i < NUM_PARTITIONS; i++) {
+    locks.reserve(num_partitions_);
+    for (size_t i = 0; i < num_partitions_; i++) {
 #ifdef CASCADE_FLUSH_TIMING
         auto t_lock0 = Clock::now();
 #endif
@@ -365,7 +369,7 @@ std::vector<KVPair> ConcurrentCSBTree::flush() {
 
     std::vector<KVPair> result;
     result.reserve(total_count_.load(std::memory_order_relaxed));
-    for (size_t i = 0; i < NUM_PARTITIONS; i++) {
+    for (size_t i = 0; i < num_partitions_; i++) {
         partitions_[i].flush(result);
     }
 
@@ -382,12 +386,12 @@ std::vector<KVPair> ConcurrentCSBTree::flush() {
     last_flush_stats_.merge_sort_time_ns     = (uint64_t)std::chrono::duration_cast<
         std::chrono::nanoseconds>(t_merge_end - t_merge_start).count();
     last_flush_stats_.partition_lock_time_ns = lock_time_ns;
-    last_flush_stats_.num_partitions         = (int)NUM_PARTITIONS;
+    last_flush_stats_.num_partitions         = (int)num_partitions_;
     last_flush_stats_.items_flushed          = result.size();
 #else
     // No timing: reset to zero (always valid)
     last_flush_stats_ = FlushTimingStats{};
-    last_flush_stats_.num_partitions = (int)NUM_PARTITIONS;
+    last_flush_stats_.num_partitions = (int)num_partitions_;
     last_flush_stats_.items_flushed  = result.size();
 #endif
 

@@ -10,24 +10,24 @@
 
 | MemTable | Compaction | Bloom Sizing | Throughput (mean +/- std Kops/s) | WAF (mean +/- std) | RAF | SAF | Bloom FPR (%) | AHLC Switches |
 |---|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| SkipList | Fixed Leveling | Uniform (Fixed Allocation) | 38.4 +/- 5.2 | 29.50 +/- 32.45 | 0.56 +/- 0.01 | 25.32 +/- 1.43 | 0.2505% +/- 0.0041% | 0.0 |
-| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 37.4 +/- 3.0 | 8.60 +/- 2.67 | 2.16 +/- 0.20 | 25.77 +/- 0.50 | 46.4280% +/- 3.0812% | 0.0 |
-| SkipList | AHLC | Uniform (Fixed Allocation) | 39.5 +/- 1.1 | 7.61 +/- 3.24 | 0.63 +/- 0.01 | 26.64 +/- 0.96 | 0.2622% +/- 0.0215% | 8.8 |
-| SkipList | AHLC | Adaptive (Dual-Trigger) | 38.4 +/- 1.4 | 8.26 +/- 2.42 | 2.91 +/- 0.23 | 26.69 +/- 0.44 | 46.0131% +/- 1.1756% | 9.0 |
-| CSB+ Tree | Fixed Leveling | Uniform (Fixed Allocation) | 39.0 +/- 2.3 | 8.70 +/- 3.33 | 0.56 +/- 0.00 | 26.25 +/- 0.87 | 0.2616% +/- 0.0187% | 0.0 |
-| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 38.9 +/- 0.4 | 8.38 +/- 2.57 | 2.19 +/- 0.23 | 27.13 +/- 0.75 | 44.2174% +/- 2.2404% | 0.0 |
-| CSB+ Tree | AHLC | Uniform (Fixed Allocation) | 36.7 +/- 5.7 | 8.43 +/- 3.25 | 0.63 +/- 0.01 | 27.32 +/- 0.52 | 0.2636% +/- 0.0091% | 9.0 |
-| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 35.5 +/- 3.9 | 13.36 +/- 6.19 | 2.78 +/- 0.24 | 26.65 +/- 1.68 | 45.0651% +/- 3.0450% | 9.4 |
+| SkipList | Fixed Leveling | Uniform (Static) | 696.2 +/- 10.2 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.2786% +/- 0.0134% | 0.0 |
+| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 699.0 +/- 11.2 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.1715% +/- 0.0067% | 0.0 |
+| SkipList | AHLC | Uniform (Static) | 661.2 +/- 18.4 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.2680% +/- 0.0117% | 8.0 |
+| SkipList | AHLC | Adaptive (Dual-Trigger) | 658.3 +/- 20.3 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.1538% +/- 0.0058% | 8.0 |
+| CSB+ Tree | Fixed Leveling | Uniform (Static) | 701.0 +/- 15.6 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.2785% +/- 0.0133% | 0.0 |
+| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 667.6 +/- 122.5 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.1715% +/- 0.0067% | 0.0 |
+| CSB+ Tree | AHLC | Uniform (Static) | 710.9 +/- 14.4 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.2680% +/- 0.0117% | 8.0 |
+| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 717.3 +/- 6.6 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.1538% +/- 0.0058% | 8.0 |
 
 ### 2. Ablation Study: 1,000,000 Operations (1M Scale)
 
 | MemTable | Compaction | Bloom Sizing | Throughput (mean +/- std Kops/s) | WAF (mean +/- std) | RAF | SAF | Bloom FPR (%) | AHLC Switches |
 |---|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| SkipList | Fixed Leveling | Uniform (Fixed Allocation) | 36.0 +/- 6.8 | 27.91 +/- 11.97 | 0.59 +/- 0.00 | 5.28 +/- 0.92 | 0.2541% +/- 0.0088% | 0.0 |
-| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 37.4 +/- 3.0 | 23.69 +/- 7.92 | 2.21 +/- 0.04 | 5.40 +/- 0.36 | 46.1861% +/- 2.4306% | 0.0 |
-| SkipList | AHLC | Uniform (Fixed Allocation) | 28.7 +/- 1.8 | 21.58 +/- 2.43 | 0.66 +/- 0.01 | 7.03 +/- 0.55 | 0.2567% +/- 0.0089% | 47.8 |
-| SkipList | AHLC | Adaptive (Dual-Trigger) | 26.2 +/- 1.9 | 25.46 +/- 1.33 | 2.52 +/- 0.03 | 7.48 +/- 0.52 | 37.5920% +/- 2.0727% | 49.0 |
-| CSB+ Tree | Fixed Leveling | Uniform (Fixed Allocation) | 33.8 +/- 3.0 | 29.23 +/- 12.51 | 0.59 +/- 0.00 | 5.67 +/- 0.58 | 0.2546% +/- 0.0095% | 0.0 |
-| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 33.2 +/- 1.3 | 26.00 +/- 7.14 | 2.20 +/- 0.03 | 5.79 +/- 0.30 | 45.7985% +/- 1.2398% | 0.0 |
-| CSB+ Tree | AHLC | Uniform (Fixed Allocation) | 26.8 +/- 2.3 | 20.36 +/- 4.13 | 0.66 +/- 0.01 | 7.28 +/- 0.48 | 0.2535% +/- 0.0098% | 48.0 |
-| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 25.3 +/- 1.9 | 25.42 +/- 1.24 | 2.54 +/- 0.03 | 7.69 +/- 0.52 | 38.0659% +/- 2.0355% | 49.0 |
+| SkipList | Fixed Leveling | Uniform (Static) | 257.8 +/- 3.7 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.2577% +/- 0.0043% | 0.0 |
+| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 253.5 +/- 13.8 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.1273% +/- 0.0039% | 0.0 |
+| SkipList | AHLC | Uniform (Static) | 241.5 +/- 6.1 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.2510% +/- 0.0084% | 43.0 |
+| SkipList | AHLC | Adaptive (Dual-Trigger) | 236.3 +/- 8.0 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.1148% +/- 0.0031% | 43.0 |
+| CSB+ Tree | Fixed Leveling | Uniform (Static) | 248.0 +/- 6.2 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.2577% +/- 0.0043% | 0.0 |
+| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 251.2 +/- 12.2 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.1273% +/- 0.0039% | 0.0 |
+| CSB+ Tree | AHLC | Uniform (Static) | 240.1 +/- 4.2 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.2510% +/- 0.0084% | 43.0 |
+| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 242.0 +/- 3.8 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.1148% +/- 0.0031% | 43.0 |

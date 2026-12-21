@@ -209,6 +209,15 @@ inline YCSBWorkloadConfig workloadR(int ops = 100000) {
     return c;
 }
 
+// Value written back by a read-modify-write (Workload F).
+// Like YCSB, the RMW writes back a record of the same size as the one it read:
+// it changes the last byte instead of appending, so hot keys do not grow without
+// bound under the Zipfian key distribution.
+inline std::string rmwValue(std::string v) {
+    if (!v.empty()) v.back() = (v.back() == 'u') ? 'v' : 'u';
+    return v;
+}
+
 // Generate operation sequence for a workload
 inline std::vector<Op> generateOps(const YCSBWorkloadConfig& cfg, uint64_t seed = 42) {
     std::mt19937_64 rng(seed);

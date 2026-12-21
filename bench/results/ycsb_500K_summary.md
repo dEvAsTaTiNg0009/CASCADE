@@ -22,10 +22,12 @@
 | | WAF | 6.27 ± 0.04 | 7.66 ± 0.04 | +22.2% | - | - | - |
 | | RAF | 0.00 ± 0.00 | 0.00 ± 0.00 | +0.0% | - | - | - |
 | | P99 Latency (µs) | 0.0 ± 0.0 | 0.0 ± 0.0 | +0.0% | - | - | - |
-| **F(50R/50RMW)** | Throughput (Kops/s) | 619.3 ± 3.0 | 567.6 ± 5.1 | -8.3% | U=0 | p=0.0001 | **Yes** |
-| | WAF | 6.46 ± 0.02 | 7.94 ± 0.01 | +22.9% | - | - | - |
-| | RAF | 0.39 ± 0.00 | 0.47 ± 0.00 | +21.0% | - | - | - |
-| | P99 Latency (µs) | 3.2 ± 0.0 | 3.2 ± 0.0 | +0.0% | - | - | - |
+| **F(50R/50RMW)** | Throughput (Kops/s) | 1098.5 ± 53.3 | 1242.7 ± 39.8 | +13.1% | U=0 | p=0.0005 | **Yes** |
+| | WAF | 8.49 ± 0.01 | 7.56 ± 0.01 | -11.0% | - | - | - |
+| | RAF | 0.11 ± 0.00 | 0.13 ± 0.00 | +12.7% | - | - | - |
+| | P99 Latency (µs) | 1.6 ± 0.0 | 1.6 ± 0.0 | +0.0% | - | - | - |
+
+
 | **W(1R/99W)** | Throughput (Kops/s) | 342.2 ± 9.9 | 347.2 ± 1.6 | +1.5% | U=5 | p=0.2638 | No |
 | | WAF | 9.77 ± 0.80 | 8.89 ± 0.00 | -9.0% | - | - | - |
 | | RAF | 0.44 ± 0.02 | 0.52 ± 0.01 | +19.6% | - | - | - |
@@ -46,3 +48,6 @@
 | | WAF | 9.29 ± 0.00 | 8.32 ± 0.00 | -10.5% | - | - | - |
 | | RAF | 0.24 ± 0.00 | 0.24 ± 0.00 | +0.4% | - | - | - |
 | | P99 Latency (µs) | 1.6 ± 0.0 | 1.6 ± 0.0 | +0.0% | - | - | - |
+
+
+> Workload F rows re-measured on the final build (Dec 2026): 50% read / 50% read-modify-write, where the RMW writes back a same-size record. Earlier F rows executed Workload A's 50/50 read/update mix (generator bug fixed in 3e74cd4) and are kept in bench/results/superseded/.

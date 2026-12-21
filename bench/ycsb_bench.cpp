@@ -11,6 +11,7 @@
 //   4. Full 8-config ablation: {SkipList/CSB+} × {Fixed/AHLC} × {Uniform/Adaptive Bloom}
 //      — N=200,000, genuinely uses SkipListMemtable for Skip rows
 // =============================================================================
+#include <filesystem>
 #include "../include/lsm.h"
 #include "../include/workload.h"
 #include <iostream>
@@ -70,7 +71,7 @@ ThreadResult runThreaded(LSMEngine& engine, const std::vector<Op>& ops,
                         break;
                     case OpType::RMW:
                         if (engine.search(op.key, val))
-                            engine.insert(op.key, val + "_u");
+                            engine.insert(op.key, rmwValue(val));
                         break;
                 }
                 my_ops++;
@@ -99,10 +100,10 @@ struct BenchResult {
     int ahlc_switches;
 };
 
-BenchResult runWorkload(const YCSBWorkloadConfig& wl_cfg,
-                         Config engine_cfg,
-                         int thread_count = 1,
-                         uint64_t ops_seed = 42)
+static BenchResult runWorkloadImpl(const YCSBWorkloadConfig& wl_cfg,
+                                   Config engine_cfg,
+                                   int thread_count,
+                                   uint64_t ops_seed)
 {
     LSMEngine engine(engine_cfg);
 
@@ -131,6 +132,23 @@ BenchResult runWorkload(const YCSBWorkloadConfig& wl_cfg,
     br.p999_us      = m.read_latency.percentile(99.9) / 1000.0;
     br.ahlc_switches = (int)engine.ahlc().switches();
     return br;
+}
+
+// Every run starts from an empty database directory and leaves none behind.
+// The engine reloads any SSTables it finds in db_path at startup, so reusing a
+// directory would make each run build on the previous runs' data (this is what
+// contaminated the original ablation, including its Bloom FPR).
+BenchResult runWorkload(const YCSBWorkloadConfig& wl_cfg,
+                         Config engine_cfg,
+                         int thread_count = 1,
+                         uint64_t ops_seed = 42)
+{
+    static int run_counter = 0;
+    engine_cfg.db_path += "_run" + std::to_string(run_counter++);
+    std::filesystem::remove_all(engine_cfg.db_path);
+    BenchResult r = runWorkloadImpl(wl_cfg, engine_cfg, thread_count, ops_seed);
+    std::filesystem::remove_all(engine_cfg.db_path);
+    return r;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,8 +386,12 @@ int main(int argc, char** argv) {
 
     // Open per-run CSV files for full reproducibility (raw data, one row per repeat).
     (void)system("mkdir -p bench/results");
-    std::ofstream csv_200K("bench/results/ablation_200K_allruns.csv");
-    std::ofstream csv_1M("bench/results/ablation_1M_allruns.csv");
+    // Write to .partial files and rename only after both scales complete, so an
+    // interrupted run can never truncate the previously committed results.
+    const std::string csv_200K_path = "bench/results/ablation_200K_allruns.csv";
+    const std::string csv_1M_path   = "bench/results/ablation_1M_allruns.csv";
+    std::ofstream csv_200K(csv_200K_path + ".partial");
+    std::ofstream csv_1M(csv_1M_path + ".partial");
     auto write_csv_header = [](std::ofstream& f) {
         f << "scale,config_id,config,memtable,compaction,bloom,repeat,run_id,seed,tput_kops,waf,raf,saf,bloom_fpr_pct,ahlc_switches\n";
     };
@@ -523,6 +545,11 @@ int main(int argc, char** argv) {
     std::cout << "  Section 4b: real disk-backed I/O, N=1M (reviewer-requested second scale point)\n";
     std::cout << "  Each row = " << ABLATION_REPEATS << " repeats (seed=42..46); values are mean\u00b1std.\n";
     std::cout << "  Raw per-run data saved to bench/results/ablation_1M_allruns.csv\n";
+
+    csv_200K.close();
+    csv_1M.close();
+    std::filesystem::rename(csv_200K_path + ".partial", csv_200K_path);
+    std::filesystem::rename(csv_1M_path + ".partial", csv_1M_path);
 
     // Write results to bench/results/ablation_summary.md
     std::ofstream out("bench/results/ablation_summary.md");

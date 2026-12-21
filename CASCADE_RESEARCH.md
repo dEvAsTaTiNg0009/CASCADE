@@ -4,6 +4,8 @@
 
 ---
 
+> **Camera-ready corrections (December 2026).** (1) The 36–46% adaptive Bloom FPR in earlier drafts came from an allocator that starved shallow levels plus an ablation harness that reused one data directory; both are fixed and the ablation was re-run (Adaptive 0.11–0.17% vs Uniform 0.25–0.28%). (2) Before commit 3e74cd4, Workload F ran Workload A's 50/50 read/update mix, and its RMW appended to the value so hot keys grew without bound; the RMW now writes a same-size record and F was re-measured at all seven scales (README.md, per-scale tables). (3) Writer scaling from 1 to 32 writers is now measured (`bench/writer_scaling.cpp`). Details: README.md, "Camera-ready corrections".
+
 ## Table of Contents
 
 1. [What Problem Does This Solve?](#1-what-problem-does-this-solve)
@@ -251,6 +253,8 @@ Several recent systems address dynamic LSM-tree optimization and are directly re
 
 ## 9. Benchmark Results & Statistical Evaluation
 
+> **Note (December 2026).** The per-scale tables in this section were recorded on an earlier build and are kept for history. Their F rows ran Workload A's 50/50 mix (generator bug fixed in 3e74cd4). The authoritative numbers for every workload, including the re-measured Workload F, are in README.md and `bench/results/ycsb_<scale>_summary.md`; regenerate them with `python3 scripts/aggregate_results.py`.
+
 ### Workload Definitions
 
 All experiments use 11 workloads: 6 standard YCSB workloads and 5 paper-defined extensions.
@@ -299,7 +303,7 @@ These five workloads are defined in this paper and are **not** part of the stand
 - **Machine**: Apple Silicon (arm64, Darwin 25.6.0)
 - **Compiler**: Apple Clang, `-std=c++17 -O2 -pthread`
 - **I/O Subsystem**: Real POSIX disk I/O, plain `fsync()`, 4KB block size, 64MB block cache
-- **All correctness tests**: **314/314 PASS** in the standard test run. Sanitizer runs require a separate post-change execution.
+- **All correctness tests**: **332/332 PASS** in the standard test run. Sanitizer runs require a separate post-change execution.
 
 ### Correctness Test Summary
 
@@ -434,40 +438,40 @@ These five workloads are defined in this paper and are **not** part of the stand
 
 ### 8-Configuration Architectural Ablation Study (200K & 1M Scales)
 
-To isolate the individual contribution of each subsystem, we evaluated all 8 combinations of $\{ \text{SkipList MemTable}, \text{Concurrent CSB}^+ \text{Tree} \} \times \{ \text{Fixed Leveled Compaction}, \text{AHLC} \} \times \{ \text{Uniform Bloom}, \text{Dual-Trigger Adaptive Bloom} \}$ on YCSB Workload A (50% Read, 50% Update) across both **200,000** and **1,000,000** operations.
+All 8 combinations of {SkipList, CSB+} × {Fixed Leveling, AHLC} × {Uniform, Adaptive Bloom} on Workload A (50% read / 50% update), 5 repeats each (seeds 42–46), each run in a fresh data directory.
 
-*Command: `./cascade_bench --ablation` (5 repeats per configuration, seeds 42–46; values are mean ± std; raw per-run data: `bench/results/ablation_200K_allruns.csv` and `bench/results/ablation_1M_allruns.csv`)*
+*Command: `./cascade_bench --ablation`; raw data: `bench/results/ablation_200K_allruns.csv`, `bench/results/ablation_1M_allruns.csv`*
 
 #### 200K Scale Point (N = 200,000)
 
-| MemTable | Compaction Policy | Bloom Sizing | Throughput (mean ± std Kops/s) | WAF (mean ± std) | RAF | SAF | Bloom FPR (%) | AHLC Switches |
+| MemTable | Compaction | Bloom Sizing | Throughput (mean +/- std Kops/s) | WAF (mean +/- std) | RAF | SAF | Bloom FPR (%) | AHLC Switches |
 |---|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| SkipList | Fixed Leveling | Uniform (Static) | 572.5 ± 97.5 | 15.32 ± 16.45 | 0.55 ± 0.02 | 17.65 ± 0.59 | 2.5512% ± 1.1587% | 0.0 |
-| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 101.2 ± 4.1 | 13.29 ± 11.38 | 2.13 ± 0.21 | 18.60 ± 0.45 | 50.1165% ± 3.3006% | 0.0 |
-| SkipList | AHLC | Uniform (Static) | 738.8 ± 71.6 | 7.73 ± 2.10 | 0.62 ± 0.02 | 19.70 ± 0.47 | 1.1742% ± 0.2722% | 9.0 |
-| SkipList | AHLC | Adaptive (Dual-Trigger) | 93.6 ± 2.3 | 9.31 ± 3.61 | 2.81 ± 0.24 | 19.91 ± 0.91 | 45.6371% ± 1.2588% | 9.0 |
-| CSB+ Tree | Fixed Leveling | Uniform (Static) | 733.9 ± 115.0 | 8.45 ± 0.85 | 0.58 ± 0.01 | 19.58 ± 0.41 | 2.2769% ± 0.5992% | 0.0 |
-| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 90.5 ± 2.4 | 8.37 ± 2.46 | 2.11 ± 0.19 | 20.72 ± 0.56 | 43.4835% ± 2.3889% | 0.0 |
-| CSB+ Tree | AHLC | Uniform (Static) | **754.6 ± 155.8** | 8.87 ± 3.40 | 0.62 ± 0.02 | 20.98 ± 1.46 | **1.0192% ± 0.2322%** | 9.0 |
-| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 95.5 ± 1.9 | **8.26 ± 2.42** | 2.82 ± 0.22 | 19.87 ± 0.44 | 46.0279% ± 1.3120% | 9.0 |
+| SkipList | Fixed Leveling | Uniform (Static) | 696.2 +/- 10.2 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.2786% +/- 0.0134% | 0.0 |
+| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 699.0 +/- 11.2 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.1715% +/- 0.0067% | 0.0 |
+| SkipList | AHLC | Uniform (Static) | 661.2 +/- 18.4 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.2680% +/- 0.0117% | 8.0 |
+| SkipList | AHLC | Adaptive (Dual-Trigger) | 658.3 +/- 20.3 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.1538% +/- 0.0058% | 8.0 |
+| CSB+ Tree | Fixed Leveling | Uniform (Static) | 701.0 +/- 15.6 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.2785% +/- 0.0133% | 0.0 |
+| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 667.6 +/- 122.5 | 4.24 +/- 0.00 | 0.28 +/- 0.00 | 0.71 +/- 0.00 | 0.1715% +/- 0.0067% | 0.0 |
+| CSB+ Tree | AHLC | Uniform (Static) | 710.9 +/- 14.4 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.2680% +/- 0.0117% | 8.0 |
+| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 717.3 +/- 6.6 | 4.10 +/- 0.00 | 0.35 +/- 0.00 | 0.70 +/- 0.00 | 0.1538% +/- 0.0058% | 8.0 |
 
 #### 1M Scale Point (N = 1,000,000)
 
-| MemTable | Compaction Policy | Bloom Sizing | Throughput (mean ± std Kops/s) | WAF (mean ± std) | RAF | SAF | Bloom FPR (%) | AHLC Switches |
+| MemTable | Compaction | Bloom Sizing | Throughput (mean +/- std Kops/s) | WAF (mean +/- std) | RAF | SAF | Bloom FPR (%) | AHLC Switches |
 |---|---|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| SkipList | Fixed Leveling | Uniform (Static) | 550.2 ± 149.1 | 26.34 ± 9.85 | 0.57 ± 0.02 | 4.02 ± 0.43 | 1.8537% ± 0.4647% | 0.0 |
-| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 76.5 ± 3.5 | 24.11 ± 7.17 | 2.20 ± 0.05 | 4.80 ± 0.43 | 46.8008% ± 3.7158% | 0.0 |
-| SkipList | AHLC | Uniform (Static) | 506.5 ± 35.8 | 21.79 ± 3.98 | 0.69 ± 0.02 | 6.31 ± 0.54 | 1.0637% ± 0.3829% | 48.0 |
-| SkipList | AHLC | Adaptive (Dual-Trigger) | 17.0 ± 19.0 | 25.24 ± 1.00 | 2.46 ± 0.02 | 7.03 ± 0.40 | 36.4936% ± 1.8295% | 49.0 |
-| CSB+ Tree | Fixed Leveling | Uniform (Static) | **604.9 ± 153.4** | 29.19 ± 12.45 | 0.65 ± 0.01 | 5.37 ± 0.58 | 2.3530% ± 0.4307% | 0.0 |
-| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 45.0 ± 30.0 | 26.00 ± 7.14 | 2.15 ± 0.03 | 5.50 ± 0.30 | 44.4645% ± 1.3289% | 0.0 |
-| CSB+ Tree | AHLC | Uniform (Static) | 554.7 ± 77.8 | **20.36 ± 4.13** | 0.68 ± 0.03 | 6.98 ± 0.48 | **0.9499% ± 0.7913%** | 48.0 |
-| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 51.0 ± 3.3 | 25.42 ± 1.24 | 2.48 ± 0.03 | 7.39 ± 0.52 | 36.6445% ± 2.0168% | 49.0 |
+| SkipList | Fixed Leveling | Uniform (Static) | 257.8 +/- 3.7 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.2577% +/- 0.0043% | 0.0 |
+| SkipList | Fixed Leveling | Adaptive (Dual-Trigger) | 253.5 +/- 13.8 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.1273% +/- 0.0039% | 0.0 |
+| SkipList | AHLC | Uniform (Static) | 241.5 +/- 6.1 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.2510% +/- 0.0084% | 43.0 |
+| SkipList | AHLC | Adaptive (Dual-Trigger) | 236.3 +/- 8.0 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.1148% +/- 0.0031% | 43.0 |
+| CSB+ Tree | Fixed Leveling | Uniform (Static) | 248.0 +/- 6.2 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.2577% +/- 0.0043% | 0.0 |
+| CSB+ Tree | Fixed Leveling | Adaptive (Dual-Trigger) | 251.2 +/- 12.2 | 11.03 +/- 0.05 | 0.42 +/- 0.00 | 0.66 +/- 0.00 | 0.1273% +/- 0.0039% | 0.0 |
+| CSB+ Tree | AHLC | Uniform (Static) | 240.1 +/- 4.2 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.2510% +/- 0.0084% | 43.0 |
+| CSB+ Tree | AHLC | Adaptive (Dual-Trigger) *(CASCADE)* | 242.0 +/- 3.8 | 12.42 +/- 0.01 | 0.51 +/- 0.00 | 0.65 +/- 0.00 | 0.1148% +/- 0.0031% | 43.0 |
 
 **Subsystem Attribution**:
-1. **AHLC**: Eliminates cascading leveling compactions under write pressure, reducing WAF by **96.7%** (233.48 → 7.62 at 200K) and **61.7%** (53.99 → 20.66 at 1M).
-2. **Adaptive Bloom**: Maintains tight false-positive bounds (<0.11%) with lower memory footprint via dual-trigger dynamic bit reallocation.
-3. **CSB+ Tree**: Minimizes in-memory pointer dereferences, avoiding the CPU L1/L2 miss stalls inherent in skip lists.
+1. **Adaptive Bloom**: lowers measured FPR in every pairing (about −40% at 200K, −50% at 1M) with no throughput cost; WAF/RAF/SAF are unchanged.
+2. **AHLC**: small effect on Workload A at these scales (−3.3% WAF at 200K, +12.6% at 1M); its WAF reductions in the main sweep appear from 3M upward.
+3. **CSB+ Tree**: no end-to-end effect in this single-threaded harness; its benefit is under concurrent writers (Section 10, Anomaly 1).
 
 ---
 
@@ -484,14 +488,14 @@ To confirm whether read throughput and P99 latencies depend on kernel-space page
 | **YCSB-C** | 100% Read | 1664.2 ± 40.7 | 1706.5 ± 25.6 | **+2.5%** | 1.6 | 1.6 | 8.66 ± 0.00 | 0.31 ± 0.00 |
 | **YCSB-D** | 95% Read / 5% Insert | 1202.8 ± 14.6 | 1202.8 ± 8.2 | **0.0%** | 1.6 | 1.6 | 8.36 ± 0.00 | 0.29 ± 0.00 |
 | **YCSB-E** | 95% Scan / 5% Insert | 108.5 ± 0.7 | 109.4 ± 0.5 | +0.8% | 0.0 | 0.0 | 7.65 ± 0.04 | 0.00 ± 0.00 |
-| **YCSB-F** | 50% Read / 50% RMW | 567.6 ± 5.1 | 559.7 ± 3.2 | -1.4% | 3.2 | 3.2 | 7.94 ± 0.01 | 0.47 ± 0.00 |
+| **YCSB-F** | 50% Read / 50% RMW | 1242.7 ± 39.8 | 1277.4 ± 42.7 | **+2.8%** | 1.6 | 1.6 | 7.55 ± 0.00 | 0.13 ± 0.00 |
 | **Workload W** | 1% Read / 99% Write | 347.2 ± 1.6 | 339.1 ± 0.9 | -2.3% | 6553.6 | 6553.6 | 8.89 ± 0.00 | 0.51 ± 0.01 |
 | **Workload RW** | 50% Read / 50% Write | 571.5 ± 3.6 | 558.4 ± 2.2 | -2.3% | 3.2 | 3.2 | 7.94 ± 0.01 | 0.47 ± 0.00 |
 | **Workload RSW** | 25R / 25W / 50% Scan | 110.8 ± 1.0 | 111.9 ± 0.6 | +1.0% | 2.2 | 3.2 | 6.64 ± 0.00 | 0.41 ± 0.00 |
 | **Workload RS** | 47R / 47W / 6% Scan | 370.2 ± 2.2 | 369.9 ± 2.6 | -0.1% | 2.2 | 3.2 | 7.51 ± 0.01 | 0.47 ± 0.00 |
 | **Workload R** | 95% Read / 5% Write | 1560.8 ± 24.7 | 1539.7 ± 26.5 | -1.4% | 1.6 | 1.6 | 8.32 ± 0.00 | 0.24 ± 0.00 |
 
-**Conclusion**: Measured read throughput and latencies differ by less than ±2.5% when the kernel page cache is completely bypassed, proving that performance is sustained by the internal 64MB LRU BlockCache and 14 bpk Monkey-optimal Bloom filters.
+**Conclusion**: Measured read throughput and latencies differ by at most ±2.8% when the kernel page cache is completely bypassed, proving that performance is sustained by the internal 64MB LRU BlockCache and 14 bpk Monkey-optimal Bloom filters.
 
 ---
 
@@ -499,28 +503,25 @@ To confirm whether read throughput and P99 latencies depend on kernel-space page
 
 Honest scientific reporting requires analyzing where CASCADE loses and explaining the precise engineering mechanisms:
 
-### Anomaly 1: CSB+ Tree Regressing Under 16 Concurrently Contending Writers (Resolved)
-*Command: `./rigorous_bench --anomaly1` (N = 160,000 ops across 16 threads)*
+### Anomaly 1: CSB+ Tree Under Concurrent Writers (Resolved, Measured 1–32 Writers)
+*Command: `./writer_scaling` (160,000 random-key inserts per run, 5 seeds, Apple M4 4P+6E)*
 
-**Original Baseline (Single Global rw_mu_):**
-```
-Data Structure        Throughput       Total Lock Wait    Acquisitions    Avg Wait/Lock
-ConcurrentCSBTree     472.5 Kops/s     4,857.6 ms         160,000         30.36 µs
-SkipListMemtable      595.0 Kops/s     3,842.9 ms         160,000         24.02 µs
-```
+| Writers | SkipList Mops/s | CSB+ x1 Mops/s | CSB+ x32 Mops/s | SkipList wait (us) | CSB+ x1 wait (us) | CSB+ x32 wait (us) |
+|---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| 1 | 1.509 ± 0.156 | 2.557 ± 0.146 | 2.789 ± 0.107 | 0.04 ± 0.00 | 0.04 ± 0.00 | 0.04 ± 0.00 |
+| 2 | 0.694 ± 0.088 | 1.511 ± 0.039 | 3.251 ± 0.112 | 1.49 ± 0.18 | 0.70 ± 0.02 | 0.17 ± 0.00 |
+| 4 | 0.500 ± 0.004 | 0.737 ± 0.006 | 3.764 ± 0.133 | 5.87 ± 0.05 | 4.03 ± 0.04 | 0.42 ± 0.01 |
+| 8 | 0.279 ± 0.003 | 0.391 ± 0.003 | 2.476 ± 0.016 | 24.01 ± 0.27 | 17.34 ± 0.16 | 1.62 ± 0.01 |
+| 16 | 0.273 ± 0.003 | 0.403 ± 0.009 | 2.140 ± 0.032 | 51.27 ± 1.12 | 35.24 ± 0.54 | 4.59 ± 0.05 |
+| 32 | 0.234 ± 0.029 | 0.374 ± 0.015 | 1.987 ± 0.022 | 123.75 ± 16.90 | 76.72 ± 3.31 | 12.31 ± 0.17 |
 
-**Resolved Architecture (Fine-Grained Partitioning / 32 Subtrees):**
-```
-Data Structure        Throughput       Total Lock Wait    Acquisitions    Avg Wait/Lock
-ConcurrentCSBTree     2,238.7 Kops/s   725.69 ms          160,000         4.54 µs
-SkipListMemtable      584.3 Kops/s     3,832.78 ms        160,000         23.95 µs
-```
-
-**Mechanism & Resolution**: In earlier single-lock designs, the Concurrent CSB+ Tree required writers to hold an exclusive lock across node splits while allocating contiguous child arrays (`allocGroup`) and executing memory copies. Under 16 concurrent threads, this caused contention where average lock acquisition wait was 30.36 µs. We resolved this via **Fine-Grained Partitioning**: the key space is partitioned across 32 cache-line-aligned (64B) independent CSB+ subtrees with per-partition shared_mutexes. This eliminated cross-thread contention for disjoint key ranges, reducing average lock wait time by **85.0%** (30.36 µs → 4.54 µs) and increasing multi-threaded ingestion throughput to **2.24 Mops/s** (4.7× speedup), outperforming SkipListMemtable by 3.8×.
+**Mechanism & Resolution**: a single-lock CSB+ copies a contiguous child array under the exclusive lock during splits, so writers queue. With 32 independently locked, cache-aligned subtrees, 16 writers reach 2.14 Mops/s (5.3× single-lock CSB+, 7.8× SkipList) and average lock wait drops from 35.2 µs to 4.6 µs. Throughput peaks at 4 writers and falls once writers exceed the four performance cores.
 
 ---
 
-### Anomaly 2: Workload F (Read-Modify-Write) Strategy Thrashing (Partially Mitigated)
+### Anomaly 2: AHLC Strategy Thrashing Under a 50/50 Read/Update Mix (Partially Mitigated)
+
+> Recorded before the `workloadF()` fix, so this profile and the hysteresis sweep ran a 50% read / 50% update mix (Workload A's mix), not read-modify-write.
 *Commands: `./rigorous_bench --anomaly2` & `./ahlc_sweep` (N = 500K & 1M)*
 
 **Baseline Thrashing (Unmitigated, $h = 0$):**
@@ -531,7 +532,7 @@ Unmitigated (h=0)     1M       0 epochs          174         367.8 Kops/s     11
 ```
 
 ```
-# Workload F Strategy Switches Under Baseline (First 64 ms)
+# 50/50 read/update mix (pre-fix "F") strategy switches, first 64 ms
 Timestamp(ms)    FromStrategy    ToStrategy    WriteVelocity(B/s)
 12.57 ms         HYBRID          TIERING       15.07 MB/s
 20.24 ms         TIERING         HYBRID        16.27 MB/s
@@ -550,11 +551,11 @@ Default Hysteresis    1M       3 epochs          43 (-75.3%) 369.2 Kops/s     12
 Optimal Hysteresis    1M       8 epochs          21 (-87.9%) 369.9 Kops/s     11.44
 ```
 
-**Mechanism & Mitigation**: In Workload F (50% Read, 50% RMW), user transactions continuously alternate between read probes and atomic write updates. Without cooldown hysteresis ($h = 0$), the EWMA write velocity tracker flutters around the threshold $\tau_v$, causing AHLC to thrash between `HYBRID` and `TIERING` (6 strategy switches in under 65 ms; 71 switches at 500K; 174 switches at 1M). Every premature transition from Tiering back to Leveled triggers cascading merges of uncompacted runs, increasing WAF.
+**Mechanism & Mitigation**: Under a 50/50 read/update mix, user transactions continuously alternate between read probes and blind updates. Without cooldown hysteresis ($h = 0$), the EWMA write velocity tracker flutters around the threshold $\tau_v$, causing AHLC to thrash between `HYBRID` and `TIERING` (6 strategy switches in under 65 ms; 71 switches at 500K; 174 switches at 1M). Every premature transition from Tiering back to Leveled triggers cascading merges of uncompacted runs, increasing WAF.
 
 To resolve this, we executed an exhaustive parameter sweep (`./ahlc_sweep`, sweeping $h \in \{0, 1, 2, 3, 5, 8\}$ and $\tau_v \in [5000, 50000]$ B/s; results in `bench/results/ahlc_sweep_*.csv`). Introducing a hysteresis cooldown of $h \ge 3$ epochs (the engine default) reduces thrashing switches by **70.4%–75.3%**, and $h = 8$ epochs suppresses switches by **85.9%–87.9%** (down to 10 switches at 500K and 21 at 1M). At 500K, $h = 8$ lowers WAF from 7.17 to 5.45 while boosting throughput from 569.4 to 632.6 Kops/s (+11.1%). Crucially, the control sweep on Workloads A and B at 1M confirmed that widening hysteresis does **not** degrade throughput on workloads requiring rapid adaptation (Workload A maintains 370–383 Kops/s across all $h \ge 1$; Workload B stays >1.2 Mops/s with <8% variance across $h \in [0, 8]$).
 
-**Why Designated "Partially Mitigated"**: While hysteresis successfully suppresses ~88% of rapid thrashing switches without sluggishness penalties, RMW workloads naturally oscillate between read and write dominance on every transaction. At 1M scale, WAF stabilizes around baseline levels (~11.4) rather than achieving the 20–50% WAF reductions seen in read-heavy workloads (B, C, D). A complete structural fix requires decoupling pure ingestion velocity from RMW atomic-update velocity via RMW-aware Gini skew dampening (tracked in Section 11).
+**Why Designated "Partially Mitigated"**: While hysteresis successfully suppresses ~88% of rapid thrashing switches without sluggishness penalties, mixed read/update workloads oscillate between read and write dominance. At 1M scale, WAF stabilizes around baseline levels (~11.4) rather than achieving the 20–50% WAF reductions seen in read-heavy workloads (B, C, D). A complete structural fix requires decoupling pure ingestion velocity from RMW atomic-update velocity via RMW-aware Gini skew dampening (tracked in Section 11).
 
 ---
 
@@ -567,7 +568,7 @@ To resolve this, we executed an exhaustive parameter sweep (`./ahlc_sweep`, swee
 4. **Bloom Filter Saturation — RESOLVED**: Monkey-optimal per-key sizing (14 bits/key) maintaining FPR < 0.4% at million-key scales.
 5. **New Workloads — RESOLVED**: Five paper-defined workload extensions (W/RW/RSW/RS/R) added across all tables.
 6. **Six-Scale Sweep — RESOLVED**: Extended from 4 to 6 scale points (adding 10M and 15M) to locate the A/F throughput crossover more precisely.
-7. **AHLC Hysteresis Sweep — RESOLVED**: `bench/ahlc_sweep.cpp` sweeps hysteresis_epochs and τ_v for Workload F at 500K and 1M.
+7. **AHLC Hysteresis Sweep — RESOLVED**: `bench/ahlc_sweep.cpp` sweeps hysteresis_epochs and τ_v on a 50/50 read/update mix (recorded with the pre-fix F generator) at 500K and 1M.
 8. **Ablation at 1M & 200K — RESOLVED**: Section 4/4b of `bench/ycsb_bench.cpp` executed across all 8 architectural configurations at both N=200K and N=1M (`make bench && ./cascade_bench --ablation`). Complete empirical tables and subsystem attribution analysis published in Section 9 and `bench/results/ablation_summary.md`.
 9. **Configuration Details — RESOLVED**: Section 7 now states B, bmin, dᵢ formula, RAF block-size definition explicitly.
 10. **Related Work — RESOLVED**: Section 8 positions CASCADE against ArceKV, CAMAL/DLSM, Vertiorizon, and ART/FASTER.
@@ -619,7 +620,7 @@ cascade-research/
 │   └── results/               ← Raw CSV logs and markdown summaries
 │
 ├── tests/
-│   └── test_all.cpp           ← 15 test groups (314 assertions in the standard run)
+│   └── test_all.cpp           ← 17 test groups (332 assertions in the standard run)
 │
 ├── scripts/
 │   ├── aggregate_results.py   ← Reproduces all tables from raw CSVs (reviewer verification)

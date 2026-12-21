@@ -86,7 +86,7 @@ RDBRunMetrics runRocksDBWorkload(const YCSBWorkloadConfig& wl, int run_id) {
             case OpType::DELETE: rdb.del(op.key); break;
             case OpType::SCAN:   rdb.scan(op.key, op.scan_end); break;
             case OpType::RMW:
-                if (rdb.search(op.key, val)) rdb.insert(op.key, val + "_u"); break;
+                if (rdb.search(op.key, val)) rdb.insert(op.key, rmwValue(val)); break;
         }
         auto lt1 = high_resolution_clock::now();
         latencies.push_back(duration_cast<nanoseconds>(lt1 - lt0).count());
@@ -131,11 +131,13 @@ int main(int argc, char** argv) {
 
     int custom_scale   = 0;
     int custom_repeats = 3;
+    std::string only_workload; // --workload X: run only workload X (e.g. F)
 
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if      (arg == "--scale"   && i+1 < argc) custom_scale   = std::stoi(argv[++i]);
         else if (arg == "--repeats" && i+1 < argc) custom_repeats = std::stoi(argv[++i]);
+        else if (arg == "--workload" && i+1 < argc) only_workload  = argv[++i];
     }
 
     using WLFunc = std::function<YCSBWorkloadConfig(int)>;
@@ -143,6 +145,15 @@ int main(int argc, char** argv) {
         workloadA, workloadB, workloadC, workloadD, workloadE, workloadF,
         workloadW, workloadRW, workloadRSW, workloadRS, workloadR
     };
+    if (!only_workload.empty()) {
+        std::vector<WLFunc> kept;
+        for (auto& f : wl_funcs) {
+            std::string n = f(1000).name;
+            if (n.substr(0, n.find('(')) == only_workload) kept.push_back(f);
+        }
+        if (kept.empty()) { std::cerr << "Unknown workload: " << only_workload << "\n"; return 2; }
+        wl_funcs = kept;
+    }
 
     struct ScaleConfig { int scale; int repeats; };
     std::vector<ScaleConfig> schedule;

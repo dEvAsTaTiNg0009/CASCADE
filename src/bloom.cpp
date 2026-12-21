@@ -130,76 +130,113 @@ BlockedBloomFilter BlockedBloomFilter::deserialize(const uint8_t* data, size_t s
 // When total_budget_bits is an exact multiple of the block size the allocation
 // is within 1 block (512 bits) of budget.
 // ---------------------------------------------------------------------------
+// Distribute `blocks` whole blocks across levels in proportion to `weights`
+// (largest-remainder rounding). Levels with zero weight receive nothing.
+static void distributeBlocks(std::vector<int64_t>& block_alloc,
+                             const std::vector<double>& weights,
+                             int64_t blocks)
+{
+    int L = (int)weights.size();
+    double W = 0.0;
+    for (double w : weights) W += w;
+    if (W <= 0.0 || blocks <= 0) return;
+
+    std::vector<double> ideal(L, 0.0);
+    int64_t allocated = 0;
+    for (int i = 0; i < L; i++) {
+        ideal[i] = (double)blocks * (weights[i] / W);
+        int64_t extra = static_cast<int64_t>(ideal[i]);
+        block_alloc[i] += extra;
+        allocated += extra;
+    }
+    int64_t leftover = blocks - allocated;
+    if (leftover > 0) {
+        std::vector<std::pair<double, int>> fractions;
+        fractions.reserve(L);
+        for (int i = 0; i < L; i++)
+            if (weights[i] > 0.0)
+                fractions.push_back({ideal[i] - std::floor(ideal[i]), i});
+        std::sort(fractions.begin(), fractions.end(),
+                  [](const auto& a, const auto& b){ return a.first > b.first; });
+        for (int k = 0; k < (int)leftover && k < (int)fractions.size(); k++)
+            block_alloc[fractions[k].second]++;
+    }
+}
+
 std::vector<int64_t> BloomAllocator::allocateWithBudget(
     const std::vector<int>& counts,
     int64_t total_budget_bits,
-    int /*bits_per_key*/,
+    int bits_per_key,
     const std::vector<double>& freq_factors)
 {
     int L = (int)counts.size();
     static constexpr int64_t B_MIN = 512; // one Bloom block = minimum allocation
-
-    std::vector<int64_t> alloc(L, B_MIN);
 
     // Edge-case: budget can't even cover the minimum floor for all levels.
     if ((int64_t)L * B_MIN > total_budget_bits) {
         throw std::invalid_argument("Bloom budget is smaller than one block per level");
     }
 
-    // Allocate in whole blocks of 512 bits directly to ensure exact block alignment
-    // and strict budget preservation: sum(alloc) <= total_budget_bits.
-    int64_t total_blocks = total_budget_bits / B_MIN;
-    int64_t remaining_blocks = total_blocks - L; // pre-assign 1 block (512 bits) to each level
-    std::vector<int64_t> block_alloc(L, 1);
+    const int64_t total_blocks = total_budget_bits / B_MIN;
+    auto freq = [&](int i) {
+        return (i < (int)freq_factors.size() && freq_factors[i] > 0.0) ? freq_factors[i] : 1.0;
+    };
 
-    // Compute total entry count for frequency normalization.
-    int64_t total_count = 0;
-    for (int c : counts) total_count += c;
-
-    // Compute unnormalized weights w_i = f_i * d_i * freq_factor_i.
-    // For empty levels (count==0), w_i = 0 (they keep only b_min).
-    std::vector<double> weights(L, 0.0);
-    double W = 0.0;
+    // Per-level floor: bits_per_key for every key (at least one block).
+    // Shallow levels are probed first on every lookup, so they must never be
+    // pushed below the configured bits/key to fund deeper levels.
+    std::vector<int64_t> block_alloc(L, 0);
+    int64_t floor_blocks = 0;
     for (int i = 0; i < L; i++) {
-        if (counts[i] <= 0) continue;
-        double f_i = (total_count > 0) ? (double)counts[i] / total_count : 0.0;
-        double d_i = 1.0 + 0.1 * i;
-        double fr  = (i < (int)freq_factors.size() && freq_factors[i] > 0.0)
-                     ? freq_factors[i] : 1.0;
-        weights[i] = f_i * d_i * fr;
-        W += weights[i];
+        int64_t bits = std::max(B_MIN, (int64_t)bits_per_key * std::max(0, counts[i]));
+        block_alloc[i] = (bits + B_MIN - 1) / B_MIN;
+        floor_blocks += block_alloc[i];
     }
 
-    if (W > 0.0 && remaining_blocks > 0) {
-        std::vector<double> ideal(L, 0.0);
-        int64_t allocated_extra = 0;
+    if (floor_blocks <= total_blocks) {
+        // Surplus above the floor goes to levels in proportion to
+        // |L_i| * (d_i * freq_i - 1): with freq_i = 1 this is exactly the depth
+        // bonus of Eq. 4 (b_i = bpk * |L_i| * d_i); the frequency trigger can
+        // shift only this surplus, never the floor.
+        std::vector<double> surplus_w(L, 0.0);
         for (int i = 0; i < L; i++) {
-            ideal[i] = (double)remaining_blocks * (weights[i] / W);
-            int64_t extra = static_cast<int64_t>(ideal[i]);
-            block_alloc[i] += extra;
-            allocated_extra += extra;
+            if (counts[i] <= 0) continue;
+            double d_i = 1.0 + 0.1 * i;
+            surplus_w[i] = (double)counts[i] * std::max(0.0, d_i * freq(i) - 1.0);
         }
-
-        int64_t leftover_blocks = remaining_blocks - allocated_extra;
-        if (leftover_blocks > 0) {
-            std::vector<std::pair<double, int>> fractions;
-            fractions.reserve(L);
-            for (int i = 0; i < L; i++) {
-                fractions.push_back({ideal[i] - std::floor(ideal[i]), i});
-            }
-            std::sort(fractions.begin(), fractions.end(),
-                      [](const auto& a, const auto& b){ return a.first > b.first; });
-            for (int k = 0; k < (int)leftover_blocks && k < L; k++) {
-                block_alloc[fractions[k].second]++;
-            }
-        }
+        distributeBlocks(block_alloc, surplus_w, total_blocks - floor_blocks);
+    } else {
+        // Global cap binds: the floor cannot be met for every level. Give each
+        // level one block and share the rest by |L_i| * d_i * freq_i.
+        std::fill(block_alloc.begin(), block_alloc.end(), 1);
+        std::vector<double> w(L, 0.0);
+        for (int i = 0; i < L; i++)
+            if (counts[i] > 0) w[i] = (double)counts[i] * (1.0 + 0.1 * i) * freq(i);
+        distributeBlocks(block_alloc, w, total_blocks - L);
     }
 
-    for (int i = 0; i < L; i++) {
-        alloc[i] = block_alloc[i] * B_MIN;
-    }
-
+    std::vector<int64_t> alloc(L);
+    for (int i = 0; i < L; i++) alloc[i] = block_alloc[i] * B_MIN;
     return alloc;
+}
+
+// Structural target budget (Eq. 4): sum_i max(b_min, bpk * |L_i| * d_i),
+// rounded to whole blocks and capped at the global Bloom budget.
+static int64_t structuralTargetBits(const std::vector<int>& counts,
+                                    int bits_per_key, size_t max_total_bytes)
+{
+    static constexpr int64_t B_MIN = 512;
+    int L = (int)counts.size();
+    int64_t max_total_bits = (int64_t)max_total_bytes * 8;
+    if (max_total_bits < (int64_t)L * B_MIN)
+        throw std::invalid_argument("Bloom cap is smaller than one block per level");
+    int64_t target = 0;
+    for (int i = 0; i < L; i++) {
+        double d_i = 1.0 + 0.1 * i;
+        int64_t bits = std::max(B_MIN, (int64_t)std::floor((double)bits_per_key * std::max(0, counts[i]) * d_i));
+        target += (bits + B_MIN - 1) / B_MIN * B_MIN;
+    }
+    return std::min(target, max_total_bits);
 }
 
 // ---------------------------------------------------------------------------
@@ -220,20 +257,11 @@ void BloomAllocator::reallocateStructural(
 
     // Count keys per level
     std::vector<int> counts(L, 0);
-    int64_t total_count = 0;
-    for (int i = 0; i < L; i++) {
+    for (int i = 0; i < L; i++)
         for (auto& run : levels[i])
             counts[i] += (int)run.size();
-        total_count += counts[i];
-    }
 
-    int64_t max_total_bits = (int64_t)max_total_bytes * 8;
-    int64_t minimum_budget = (int64_t)L * 512;
-    if (max_total_bits < minimum_budget)
-        throw std::invalid_argument("Bloom cap is smaller than one block per level");
-    int64_t target_budget  = std::min(std::max((int64_t)total_count * bits_per_key,
-                                               minimum_budget), max_total_bits);
-    target_budget = std::max(target_budget, (int64_t)L * 512);
+    int64_t target_budget = structuralTargetBits(counts, bits_per_key, max_total_bytes);
 
     auto alloc = allocateWithBudget(counts, target_budget, bits_per_key);
 
@@ -327,20 +355,11 @@ void BloomAllocator::reallocateStructural(
         filters.emplace_back(512, optimalBloomK(bits_per_key));
 
     std::vector<int> counts(L, 0);
-    int64_t total_count = 0;
-    for (int i = 0; i < L; i++) {
+    for (int i = 0; i < L; i++)
         for (auto& sst : levels[i])
             if (sst) counts[i] += sst->numEntries();
-        total_count += counts[i];
-    }
 
-    int64_t max_total_bits = (int64_t)max_total_bytes * 8;
-    int64_t minimum_budget = (int64_t)L * 512;
-    if (max_total_bits < minimum_budget)
-        throw std::invalid_argument("Bloom cap is smaller than one block per level");
-    int64_t target_budget  = std::min(std::max((int64_t)total_count * bits_per_key,
-                                               minimum_budget), max_total_bits);
-    target_budget = std::max(target_budget, (int64_t)L * 512);
+    int64_t target_budget = structuralTargetBits(counts, bits_per_key, max_total_bytes);
 
     auto alloc = allocateWithBudget(counts, target_budget, bits_per_key);
     // INVARIANT: k_opt MUST always come from optimalBloomK(bits_per_key).

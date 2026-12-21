@@ -107,14 +107,16 @@ struct BloomAllocator {
     // ---------------------------------------------------------------------------
     // allocateWithBudget — centralized budget-preserving allocator.
     //
-    // Computes a per-level bit allocation that:
-    //   (a) Uses normalized weights: w_i = f_i * d_i / (sum_j f_j * d_j)
-    //       where f_i = |L_i| / sum_j |L_j|  and  d_i = 1 + 0.1*i
-    //   (b) Pre-assigns b_min = 512 bits per level (one Bloom block).
-    //   (c) Distributes remaining budget proportional to w_i (water-filling).
+    //   (a) Floor: every level first gets max(b_min, bits_per_key * |L_i|)
+    //       bits in whole 512-bit blocks, so no level falls below the
+    //       configured bits/key to fund another level.
+    //   (b) Surplus above the floor is shared in proportion to
+    //       |L_i| * (d_i * freq_i - 1), d_i = 1 + 0.1*i (Eq. 4 depth bonus;
+    //       the frequency trigger only shifts this surplus).
+    //   (c) If the budget cannot cover every floor (global cap binds), each
+    //       level gets one block and the rest is shared by |L_i| * d_i * freq_i.
     //   (d) Guarantees: every b_i >= b_min, sum(b_i) <= total_budget_bits.
-    //   (e) If L * b_min > total_budget_bits, emits a warning and falls back
-    //       to b_min for every level (cannot conserve budget in this case).
+    //   (e) Throws std::invalid_argument if L * b_min > total_budget_bits.
     // ---------------------------------------------------------------------------
     static std::vector<int64_t> allocateWithBudget(
         const std::vector<int>& counts,    // entry count per level
